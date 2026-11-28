@@ -1,0 +1,1681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>QuizBlitz Live - PC & Phone Party Quiz</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Fredoka -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- PeerJS for Serverless WebRTC P2P Connections between PC & Phones -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <!-- QRCode.js for generating instant join QR codes -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Tone.js for Game Show Sound Effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top left, #1e1b4b, #0f172a 60%, #020617);
+            color: #f8fafc;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        h1, h2, h3, .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .buzzer-btn {
+            box-shadow: 0 12px 0 #991b1b, 0 20px 35px rgba(239, 68, 68, 0.5);
+            transition: all 0.08s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .buzzer-btn:active:not(:disabled) {
+            transform: translateY(10px);
+            box-shadow: 0 2px 0 #991b1b, 0 8px 15px rgba(239, 68, 68, 0.4);
+        }
+        .buzzer-btn:disabled {
+            background: #475569;
+            box-shadow: 0 8px 0 #1e293b;
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            70% { transform: scale(1.12); opacity: 0; }
+            100% { transform: scale(0.95); opacity: 0; }
+        }
+        .animate-ring {
+            animation: pulse-ring 1.8s infinite;
+        }
+        @keyframes pop-in {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pop-in {
+            animation: pop-in 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Global Toast Notification (Replaces alert()) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="w-full px-4 sm:px-8 py-4 flex items-center justify-between border-b border-white/10 bg-slate-950/50 backdrop-blur-md sticky top-0 z-40">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-500/30">
+                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                </svg>
+            </div>
+            <div>
+                <span class="font-display text-xl sm:text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-indigo-200">QuizBlitz Live</span>
+                <span id="mode-badge" class="ml-2 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">SELECT MODE</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+            <button id="sound-toggle" onclick="toggleSound()" class="p-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-white/10 text-slate-200 transition" title="Toggle Sound">
+                <span id="sound-icon">🔊</span>
+            </button>
+            <button id="reset-home-btn" onclick="resetToLanding()" class="hidden px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-white/10 text-xs sm:text-sm font-medium text-slate-300 transition">
+                Exit Room
+            </button>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT CONTAINER -->
+    <main class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 w-full max-w-7xl mx-auto">
+
+        <!-- =========================================================
+             VIEW 1: LANDING SCREEN (Choose PC Host or Phone Controller)
+             ========================================================= -->
+        <section id="view-landing" class="w-full max-w-4xl flex flex-col items-center text-center gap-8 py-6">
+            <div class="space-y-3 max-w-2xl">
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs sm:text-sm font-semibold">
+                    <span>⚡</span> Live Buzzer & Trivia Show
+                </div>
+                <h1 class="text-4xl sm:text-6xl font-bold tracking-tight text-white">
+                    Your Laptop is the Stage.<br>
+                    <span class="bg-clip-text text-transparent bg-gradient-to-r from-pink-400 via-purple-400 to-indigo-400">Your Phone is the Buzzer.</span>
+                </h1>
+                <p class="text-slate-300 text-base sm:text-lg">
+                    Host a live quiz on your PC screen, scan the QR code with your phones to join, hit the buzzer first, and lock in your answer!
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-3xl">
+                <!-- PC Host Card -->
+                <button onclick="startHostMode()" class="group glass-panel p-6 sm:p-8 rounded-3xl text-left hover:border-indigo-400/60 hover:bg-slate-800/80 transition-all duration-300 flex flex-col justify-between gap-6 shadow-xl">
+                    <div class="w-14 h-14 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">
+                        💻
+                    </div>
+                    <div>
+                        <h2 class="text-2xl font-bold text-white mb-1">Host on PC / TV</h2>
+                        <p class="text-slate-400 text-sm leading-relaxed">
+                            Displays the questions, live countdown, QR join code, and leaderboard on the big screen.
+                        </p>
+                    </div>
+                    <div class="inline-flex items-center gap-2 text-indigo-300 font-semibold text-sm group-hover:translate-x-1 transition-transform">
+                        Create Game Room <span>→</span>
+                    </div>
+                </button>
+
+                <!-- Phone Controller Card -->
+                <button onclick="startControllerMode()" class="group glass-panel p-6 sm:p-8 rounded-3xl text-left hover:border-pink-400/60 hover:bg-slate-800/80 transition-all duration-300 flex flex-col justify-between gap-6 shadow-xl">
+                    <div class="w-14 h-14 rounded-2xl bg-pink-500/20 border border-pink-400/30 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">
+                        📱
+                    </div>
+                    <div>
+                        <h2 class="text-2xl font-bold text-white mb-1">Join on Phone</h2>
+                        <p class="text-slate-400 text-sm leading-relaxed">
+                            Turn your smartphone into a tactile game show buzzer and multiple-choice answer pad.
+                        </p>
+                    </div>
+                    <div class="inline-flex items-center gap-2 text-pink-300 font-semibold text-sm group-hover:translate-x-1 transition-transform">
+                        Enter Room Code <span>→</span>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Quick Single-Screen Preview Helper -->
+            <div class="glass-panel px-5 py-3.5 rounded-2xl flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm text-slate-300">
+                <span>💡 <strong>Testing in Preview?</strong> Click <b>Host on PC</b> and use the built-in <b>"Open Phone Simulator"</b> button (or open a second tab) to test buzzing & answering!</span>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 2: PC HOST LOBBY (QR Code, Category Picker, Players)
+             ========================================================= -->
+        <section id="view-host-lobby" class="hidden w-full flex flex-col gap-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                
+                <!-- Left Column: QR Code & Room Code -->
+                <div class="lg:col-span-5 glass-panel p-6 sm:p-8 rounded-3xl flex flex-col items-center justify-between text-center gap-6">
+                    <div class="space-y-1">
+                        <span class="text-xs font-bold uppercase tracking-widest text-indigo-300">Scan with Phone Camera</span>
+                        <h2 class="text-2xl sm:text-3xl font-bold text-white">Join the Show</h2>
+                    </div>
+
+                    <!-- QR Code Box -->
+                    <div class="bg-white p-4 rounded-2xl shadow-2xl shadow-indigo-500/20 relative">
+                        <div id="qrcode" class="w-48 h-48 sm:w-52 sm:h-52 flex items-center justify-center"></div>
+                    </div>
+
+                    <div class="w-full space-y-2">
+                        <p class="text-xs text-slate-400">Or open this page on your phone & enter Room Code:</p>
+                        <div class="flex items-center justify-center gap-2">
+                            <div id="display-room-code" class="text-3xl sm:text-4xl font-display font-bold tracking-widest px-6 py-2.5 rounded-2xl bg-slate-900 border border-indigo-400/40 text-amber-300 select-all">
+                                ----
+                            </div>
+                            <button onclick="copyJoinLink()" class="p-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition" title="Copy Direct Join URL">
+                                📋
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Built-in Phone Simulator Launcher for easy testing -->
+                    <button onclick="toggleSimulatorDrawer()" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs sm:text-sm font-medium text-indigo-200 flex items-center justify-center gap-2 transition">
+                        <span>📱</span> Open Simulated Phone Controller (Test Mode)
+                    </button>
+                </div>
+
+                <!-- Right Column: Quiz Category Selection & Connected Players -->
+                <div class="lg:col-span-7 flex flex-col gap-6">
+                    
+                    <!-- Step 1: Select Quiz Topic -->
+                    <div class="glass-panel p-6 rounded-3xl space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xl font-bold text-white">1. Choose Quiz Category</h3>
+                            <span id="selected-category-label" class="text-xs font-semibold px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                🌍 Countries & Geography
+                            </span>
+                        </div>
+                        <div id="category-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            <!-- Categories populated by JS -->
+                        </div>
+                    </div>
+
+                    <!-- Step 2: Connected Players Roster -->
+                    <div class="glass-panel p-6 rounded-3xl flex-1 flex flex-col justify-between gap-4">
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-xl font-bold text-white">2. Connected Players (<span id="player-count">0</span>)</h3>
+                                <span id="connection-status" class="text-xs text-emerald-400 flex items-center gap-1.5">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> <span id="connection-mode-text">Room Live</span>
+                                </span>
+                            </div>
+                            <div id="lobby-players-list" class="flex flex-wrap gap-3 min-h-[90px] p-4 rounded-2xl bg-slate-950/50 border border-white/5 items-center justify-center">
+                                <p class="text-slate-500 text-sm italic">Waiting for players to scan QR code or join...</p>
+                            </div>
+                        </div>
+
+                        <button id="start-game-btn" onclick="hostStartGame()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-display font-bold text-xl shadow-lg shadow-emerald-500/25 transition transform active:scale-[0.99]">
+                            Start Quiz Show 🚀
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 3: PC HOST ACTIVE GAME STAGE
+             ========================================================= -->
+        <section id="view-host-game" class="hidden w-full flex flex-col gap-6">
+            
+            <!-- Top Stage Header: Question Progress, Category, Timer -->
+            <div class="glass-panel px-6 py-4 rounded-3xl flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <span id="game-category-pill" class="px-3.5 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 font-semibold text-sm">
+                        🌍 Countries
+                    </span>
+                    <span id="game-question-counter" class="text-slate-300 font-bold text-base sm:text-lg">
+                        Question 1 / 6
+                    </span>
+                </div>
+
+                <!-- Buzzer Status Banner -->
+                <div id="host-buzzer-banner" class="px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold text-sm sm:text-base flex items-center gap-2">
+                    <span>🔔</span> Buzzers Open! Hit your phone!
+                </div>
+
+                <!-- Countdown Timer -->
+                <div class="flex items-center gap-2">
+                    <div id="host-timer-box" class="w-12 h-12 rounded-2xl bg-slate-900 border-2 border-indigo-400 flex items-center justify-center font-display font-bold text-xl text-white">
+                        15
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Question Card -->
+            <div class="glass-panel p-6 sm:p-10 rounded-3xl text-center space-y-8 relative overflow-hidden">
+                <!-- Active Buzzed-In Player Spotlight Overlay -->
+                <div id="buzzed-player-spotlight" class="hidden pop-in mx-auto max-w-md px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-display font-bold text-lg sm:text-xl shadow-xl flex items-center justify-center gap-3">
+                    <span id="spotlight-avatar" class="text-2xl">🦊</span>
+                    <span><span id="spotlight-name">Player</span> buzzed in! Choosing answer...</span>
+                </div>
+
+                <h2 id="host-question-text" class="text-2xl sm:text-4xl font-bold text-white leading-snug max-w-4xl mx-auto">
+                    Loading question...
+                </h2>
+
+                <!-- 4 Multiple Choice Options on PC Screen -->
+                <div id="host-options-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-4xl mx-auto">
+                    <!-- Populated dynamically -->
+                </div>
+
+                <!-- Fun Fact / Answer Explanation Reveal -->
+                <div id="host-explanation-box" class="hidden pop-in max-w-3xl mx-auto p-4 rounded-2xl bg-indigo-950/80 border border-indigo-400/30 text-indigo-200 text-sm sm:text-base">
+                    <span class="font-bold text-amber-300">💡 Did you know?</span> <span id="host-explanation-text"></span>
+                </div>
+            </div>
+
+            <!-- Bottom Live Scoreboard Strip & Host Next Control -->
+            <div class="glass-panel p-4 sm:p-5 rounded-3xl flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div id="host-live-scoreboard" class="flex flex-wrap items-center gap-3 flex-1">
+                    <!-- Player score pills -->
+                </div>
+
+                <button id="host-next-btn" onclick="hostNextStep()" class="hidden px-6 py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-base shadow-lg shadow-indigo-500/30 transition whitespace-nowrap">
+                    Next Question →
+                </button>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 4: PC HOST PODIUM / FINAL RESULTS
+             ========================================================= -->
+        <section id="view-host-podium" class="hidden w-full max-w-3xl glass-panel p-8 sm:p-10 rounded-3xl text-center space-y-8">
+            <div class="space-y-2">
+                <span class="text-4xl">🏆</span>
+                <h2 class="text-3xl sm:text-5xl font-bold text-white">Final Leaderboard</h2>
+                <p class="text-slate-300">Thanks for playing QuizBlitz Live!</p>
+            </div>
+
+            <div id="podium-list" class="space-y-3 max-w-xl mx-auto">
+                <!-- Ranked players -->
+            </div>
+
+            <div class="flex flex-wrap justify-center gap-4 pt-4">
+                <button onclick="returnToLobby()" class="px-8 py-4 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white font-display font-bold text-lg shadow-lg transition">
+                    Play Another Category 🔄
+                </button>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 5: PHONE CONTROLLER JOIN SCREEN
+             ========================================================= -->
+        <section id="view-phone-join" class="hidden w-full max-w-md glass-panel p-6 sm:p-8 rounded-3xl space-y-6">
+            <div class="text-center space-y-1">
+                <div class="text-4xl mb-2">🎮</div>
+                <h2 class="text-2xl sm:text-3xl font-bold text-white">Join Quiz Room</h2>
+                <p class="text-slate-400 text-sm">Enter the 4-letter code shown on the PC screen</p>
+            </div>
+
+            <form onsubmit="submitPhoneJoin(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Room Code</label>
+                    <input id="input-room-code" type="text" maxlength="4" placeholder="ABCD" required
+                        class="w-full px-4 py-3.5 rounded-2xl bg-slate-950/80 border border-white/15 text-center font-display text-2xl font-bold uppercase tracking-widest text-amber-300 focus:outline-none focus:border-indigo-400">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Your Nickname</label>
+                    <input id="input-player-name" type="text" maxlength="14" placeholder="e.g. Alex" required
+                        class="w-full px-4 py-3.5 rounded-2xl bg-slate-950/80 border border-white/15 text-white font-semibold text-lg focus:outline-none focus:border-indigo-400">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Pick Avatar</label>
+                    <div id="avatar-picker" class="grid grid-cols-6 gap-2">
+                        <!-- Avatars populated by JS -->
+                    </div>
+                </div>
+
+                <button id="phone-connect-btn" type="submit" class="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 to-indigo-500 hover:from-pink-400 hover:to-indigo-400 text-white font-display font-bold text-xl shadow-lg shadow-pink-500/25 transition">
+                    Join Game ⚡
+                </button>
+            </form>
+        </section>
+
+        <!-- =========================================================
+             VIEW 6: PHONE ACTIVE CONTROLLER (Buzzer & 4 Answer Buttons)
+             ========================================================= -->
+        <section id="view-phone-controller" class="hidden w-full max-w-md flex-1 flex flex-col justify-between gap-4 py-2">
+            
+            <!-- Player Identity & Score Bar -->
+            <div class="glass-panel px-4 py-3 rounded-2xl flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span id="ctrl-avatar" class="text-2xl">🦊</span>
+                    <div>
+                        <div id="ctrl-name" class="font-bold text-white text-sm leading-tight">Player</div>
+                        <div id="ctrl-room" class="text-xs text-slate-400">Room: ----</div>
+                    </div>
+                </div>
+                <div class="px-3.5 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/30 font-display font-bold text-indigo-200">
+                    <span id="ctrl-score">0</span> pts
+                </div>
+            </div>
+
+            <!-- Dynamic Controller Center Area -->
+            <div class="flex-1 flex flex-col items-center justify-center my-2">
+                
+                <!-- STATE A: Waiting in Lobby / Between Questions -->
+                <div id="ctrl-state-wait" class="text-center space-y-4 p-6 glass-panel rounded-3xl w-full">
+                    <div class="text-5xl animate-bounce">👀</div>
+                    <h3 id="ctrl-wait-title" class="text-2xl font-bold text-white">You're In!</h3>
+                    <p id="ctrl-wait-subtitle" class="text-slate-300 text-sm">Look at the PC screen. Get your thumb ready for the buzzer!</p>
+                </div>
+
+                <!-- STATE B: GIANT RED BUZZER -->
+                <div id="ctrl-state-buzzer" class="hidden w-full flex flex-col items-center justify-center gap-6 py-4">
+                    <p class="text-amber-300 font-bold text-sm uppercase tracking-wider animate-pulse">Tap Fast to Buzz In!</p>
+                    <div class="relative flex items-center justify-center">
+                        <div class="absolute w-56 h-56 rounded-full bg-red-500/30 animate-ring pointer-events-none"></div>
+                        <button id="phone-buzzer-btn" onclick="phonePressBuzzer()" class="buzzer-btn relative w-52 h-52 sm:w-60 sm:h-60 rounded-full bg-gradient-to-b from-red-500 to-red-700 border-4 border-red-300/40 flex flex-col items-center justify-center text-white">
+                            <span class="text-5xl mb-1">🔔</span>
+                            <span class="font-display font-bold text-3xl tracking-wider">BUZZ!</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- STATE C: 4 MULTIPLE CHOICE ANSWER PAD (Shown when YOU buzzed in!) -->
+                <div id="ctrl-state-answers" class="hidden w-full space-y-3">
+                    <div class="text-center py-2 px-4 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold text-sm">
+                        ⚡ YOU BUZZED IN! Choose your answer:
+                    </div>
+                    <div id="ctrl-options-container" class="grid grid-cols-1 gap-3">
+                        <!-- A, B, C, D buttons populated dynamically -->
+                    </div>
+                </div>
+
+                <!-- STATE D: Locked Out (Someone else buzzed in or already answered) -->
+                <div id="ctrl-state-locked" class="hidden text-center space-y-3 p-6 glass-panel rounded-3xl w-full">
+                    <div id="ctrl-locked-icon" class="text-5xl">🔒</div>
+                    <h3 id="ctrl-locked-title" class="text-xl font-bold text-white">Buzzer Locked!</h3>
+                    <p id="ctrl-locked-subtitle" class="text-slate-300 text-sm">Another player buzzed in first...</p>
+                </div>
+
+            </div>
+
+            <div class="text-center text-xs text-slate-500">
+                Keep screen awake while playing
+            </div>
+        </section>
+
+    </main>
+
+    <!-- =========================================================
+         BUILT-IN PHONE SIMULATOR DRAWER (For testing on 1 PC)
+         ========================================================= -->
+    <div id="simulator-drawer" class="hidden fixed bottom-4 right-4 z-50 w-80 sm:w-96 glass-panel rounded-3xl border-2 border-indigo-400/50 shadow-2xl overflow-hidden flex flex-col">
+        <div class="bg-indigo-600 px-4 py-2.5 flex items-center justify-between text-white">
+            <span class="font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
+                📱 Simulated Phone Player
+            </span>
+            <button onclick="toggleSimulatorDrawer()" class="text-white/80 hover:text-white font-bold text-sm">✕</button>
+        </div>
+        <div id="sim-body" class="p-4 bg-slate-900/95 space-y-3 text-center">
+            <div id="sim-join-box" class="space-y-3">
+                <p class="text-xs text-slate-300">Simulate a friend joining on their smartphone:</p>
+                <button onclick="spawnSimulatedPlayer()" class="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-400 text-white font-bold text-sm transition">
+                    + Connect Demo Phone ("Bot Max 🤖")
+                </button>
+            </div>
+            <div id="sim-active-box" class="hidden space-y-3">
+                <div class="flex items-center justify-between text-xs bg-slate-800 px-3 py-2 rounded-xl">
+                    <span class="font-bold text-white">🤖 Bot Max</span>
+                    <span id="sim-status-text" class="text-amber-300 font-semibold">Waiting...</span>
+                </div>
+                <button id="sim-buzz-btn" onclick="simPressBuzzer()" class="w-full py-5 rounded-2xl bg-red-600 hover:bg-red-500 active:translate-y-1 text-white font-display font-bold text-xl shadow-lg transition">
+                    🔔 SIMULATE BUZZ!
+                </button>
+                <div id="sim-answers-grid" class="hidden grid grid-cols-2 gap-2">
+                    <!-- Simulated A/B/C/D buttons -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ==========================================================================
+           1. QUIZ DATABASE (Countries, Fun Facts, Pop Culture, Science, Food)
+           ========================================================================== */
+        const QUIZ_CATEGORIES = [
+            {
+                id: 'countries',
+                name: 'Countries & World',
+                icon: '🌍',
+                color: 'from-blue-500 to-cyan-500',
+                questions: [
+                    {
+                        q: "Which country has the most natural lakes in the world?",
+                        options: ["Canada", "Russia", "Finland", "Brazil"],
+                        answer: 0,
+                        fact: "Canada has over 879,000 lakes—more than the rest of the world's lakes combined!"
+                    },
+                    {
+                        q: "What is the only country in the world whose flag is NOT rectangular or square?",
+                        options: ["Switzerland", "Nepal", "Bhutan", "Vatican City"],
+                        answer: 1,
+                        fact: "Nepal's flag consists of two stacked crimson triangles representing the Himalayas."
+                    },
+                    {
+                        q: "Which country is home to the world's shortest commercial flight (just 57 seconds)?",
+                        options: ["Japan", "Scotland (UK)", "Norway", "New Zealand"],
+                        answer: 1,
+                        fact: "The flight between Westray and Papa Westray in Scotland's Orkney Islands takes under a minute!"
+                    },
+                    {
+                        q: "In which country would you find the ancient rock-cut city of Petra?",
+                        options: ["Egypt", "Morocco", "Jordan", "Oman"],
+                        answer: 2,
+                        fact: "Petra is famous for its rose-red sandstone cliffs and was carved around 300 BC."
+                    },
+                    {
+                        q: "Which country consumes the most chocolate per capita?",
+                        options: ["Belgium", "Switzerland", "Germany", "United States"],
+                        answer: 1,
+                        fact: "Swiss residents eat roughly 8.8 kg (nearly 20 pounds) of chocolate per person every year."
+                    }
+                ]
+            },
+            {
+                id: 'funfacts',
+                name: 'Weird & Fun Facts',
+                icon: '🤯',
+                color: 'from-pink-500 to-rose-500',
+                questions: [
+                    {
+                        q: "What is the official national animal of Scotland?",
+                        options: ["Loch Ness Monster", "Highland Cow", "Unicorn", "Golden Eagle"],
+                        answer: 2,
+                        fact: "The unicorn was chosen in the late 14th century because it symbolized purity, chivalry, and untamed power."
+                    },
+                    {
+                        q: "Which fruit is technically a berry, while strawberries are NOT?",
+                        options: ["Banana", "Raspberry", "Blackberry", "Cherry"],
+                        answer: 0,
+                        fact: "Botanically speaking, bananas, kiwis, and watermelons are true berries!"
+                    },
+                    {
+                        q: "How many hearts does an octopus have?",
+                        options: ["1", "2", "3", "5"],
+                        answer: 2,
+                        fact: "Two hearts pump blood to the gills, while the third pumps it to the rest of the body."
+                    },
+                    {
+                        q: "What color was Coca-Cola originally before caramel coloring was added?",
+                        options: ["Clear", "Green", "Blue", "Red"],
+                        answer: 1,
+                        fact: "Due to the coca leaves used in the original 1886 recipe, it had a slightly greenish tint."
+                    },
+                    {
+                        q: "Which planet spins clockwise (retrograde), opposite to most other planets?",
+                        options: ["Mars", "Venus", "Neptune", "Saturn"],
+                        answer: 1,
+                        fact: "On Venus, the Sun rises in the west and sets in the east!"
+                    }
+                ]
+            },
+            {
+                id: 'science',
+                name: 'Science & Space',
+                icon: '🚀',
+                color: 'from-purple-500 to-indigo-500',
+                questions: [
+                    {
+                        q: "What is the hottest planet in our solar system?",
+                        options: ["Mercury", "Venus", "Mars", "Jupiter"],
+                        answer: 1,
+                        fact: "Even though Mercury is closer to the Sun, Venus traps heat with a thick CO2 atmosphere reaching 465°C."
+                    },
+                    {
+                        q: "Which metal is liquid at room temperature?",
+                        options: ["Gallium", "Mercury", "Bismuth", "Zinc"],
+                        answer: 1,
+                        fact: "Mercury stays liquid down to -38.8°C and was historically used in thermometers."
+                    },
+                    {
+                        q: "Roughly how long does it take sunlight to reach Earth?",
+                        options: ["8 seconds", "8 minutes", "8 hours", "Instantaneously"],
+                        answer: 1,
+                        fact: "Light travels at 300,000 km/s, covering the 150 million km distance in 8 minutes and 20 seconds."
+                    },
+                    {
+                        q: "What is the hardest natural substance found on Earth?",
+                        options: ["Graphene", "Quartz", "Diamond", "Titanium"],
+                        answer: 2,
+                        fact: "Diamonds score a 10 on the Mohs hardness scale due to their rigid carbon crystal lattice."
+                    },
+                    {
+                        q: "Which human organ uses around 20% of the body's total energy?",
+                        options: ["Heart", "Liver", "Brain", "Lungs"],
+                        answer: 2,
+                        fact: "Despite making up only 2% of body weight, the brain is an energy powerhouse."
+                    }
+                ]
+            },
+            {
+                id: 'food',
+                name: 'Food & Cuisine',
+                icon: '🍕',
+                color: 'from-amber-500 to-orange-500',
+                questions: [
+                    {
+                        q: "Which spice is the most expensive in the world by weight?",
+                        options: ["Vanilla", "Cardamom", "Saffron", "Truffle Salt"],
+                        answer: 2,
+                        fact: "It takes around 75,000 hand-picked crocus blossoms to produce just one pound of saffron."
+                    },
+                    {
+                        q: "Which food never spoils and remains edible for thousands of years?",
+                        options: ["Honey", "Olive Oil", "Maple Syrup", "Soy Sauce"],
+                        answer: 0,
+                        fact: "Archaeologists have found 3,000-year-old pots of honey in Egyptian tombs that were still edible!"
+                    },
+                    {
+                        q: "Where were French fries actually invented?",
+                        options: ["France", "Belgium", "United States", "Spain"],
+                        answer: 1,
+                        fact: "Villagers in Belgium fried sliced potatoes in the late 1600s when rivers froze over for fishing."
+                    },
+                    {
+                        q: "What is the main ingredient in traditional Japanese miso soup?",
+                        options: ["Seaweed", "Fermented Soybeans", "Rice Vinegar", "Fish Paste"],
+                        answer: 1,
+                        fact: "Miso paste is made by fermenting soybeans with salt and koji fungus."
+                    },
+                    {
+                        q: "Which nut is used to make traditional marzipan?",
+                        options: ["Hazelnut", "Cashew", "Almond", "Pistachio"],
+                        answer: 2,
+                        fact: "Marzipan is a sweet confection made primarily from ground almonds and sugar."
+                    }
+                ]
+            },
+            {
+                id: 'popculture',
+                name: 'Movies & Gaming',
+                icon: '🎬',
+                color: 'from-emerald-500 to-teal-500',
+                questions: [
+                    {
+                        q: "What was Mario's original name when he debuted in Donkey Kong (1981)?",
+                        options: ["Jumpman", "Plumber Boy", "Red Cap", "Luigi Sr."],
+                        answer: 0,
+                        fact: "He was later renamed Mario after Mario Segale, the landlord of Nintendo of America's warehouse."
+                    },
+                    {
+                        q: "Which movie was the first feature film completely animated by computer?",
+                        options: ["Shrek", "Toy Story", "A Bug's Life", "Monsters, Inc."],
+                        answer: 1,
+                        fact: "Released by Pixar in 1995, Toy Story changed animation forever."
+                    },
+                    {
+                        q: "What is the best-selling video game of all time?",
+                        options: ["Tetris", "Grand Theft Auto V", "Minecraft", "Wii Sports"],
+                        answer: 2,
+                        fact: "Minecraft has sold over 300 million copies across all platforms."
+                    },
+                    {
+                        q: "In The Matrix, which color pill does Neo take?",
+                        options: ["Blue", "Red", "Green", "Yellow"],
+                        answer: 1,
+                        fact: "Taking the red pill wakes Neo up to the truth of the real world."
+                    },
+                    {
+                        q: "Which studio created Spirited Away and My Neighbor Totoro?",
+                        options: ["Toei Animation", "Studio Ghibli", "Madhouse", "Kyoto Animation"],
+                        answer: 1,
+                        fact: "Co-founded by Hayao Miyazaki, Studio Ghibli is world-renowned for hand-drawn animation."
+                    }
+                ]
+            }
+        ];
+
+        const AVATARS = ['🦊', '🐼', '🐯', '🐸', '🐙', '🦄', '🦖', '🐧', '🦁', '🐨', '🐵', '🐲'];
+        const OPTION_LABELS = ['A', 'B', 'C', 'D'];
+        const OPTION_COLORS = [
+            'bg-rose-600 hover:bg-rose-500 border-rose-400/50',
+            'bg-blue-600 hover:bg-blue-500 border-blue-400/50',
+            'bg-amber-600 hover:bg-amber-500 border-amber-400/50',
+            'bg-emerald-600 hover:bg-emerald-500 border-emerald-400/50'
+        ];
+
+        /* ==========================================================================
+           2. APPLICATION STATE & SOUND ENGINE
+           ========================================================================== */
+        let peer = null;
+        let localChannel = null; // Fallback BroadcastChannel for same-device tabs / sandboxed preview
+        let soundEnabled = true;
+
+        // Host State
+        let hostState = {
+            roomCode: '',
+            selectedCategoryId: 'countries',
+            players: {}, // { peerId: { id, name, avatar, score, conn, isSim, isLocalTab } }
+            currentQIndex: 0,
+            phase: 'LOBBY', // LOBBY | BUZZ_OPEN | PLAYER_ANSWERING | REVEAL | PODIUM
+            buzzedPlayerId: null,
+            lockedOutIds: [], // Players who buzzed & got it wrong on this question
+            timer: 15,
+            timerInterval: null
+        };
+
+        // Controller (Phone) State
+        let phoneState = {
+            playerId: 'player-' + Math.random().toString(36).substring(2, 9),
+            roomCode: '',
+            name: '',
+            avatar: '🦊',
+            score: 0,
+            conn: null,
+            useLocalChannel: false,
+            currentOptions: []
+        };
+
+        /* ==========================================================================
+           3. CORE UI, SOUND & NAVIGATION HELPERS
+           ========================================================================== */
+        function switchView(viewId) {
+            const views = [
+                'view-landing',
+                'view-host-lobby',
+                'view-host-game',
+                'view-host-podium',
+                'view-phone-join',
+                'view-phone-controller'
+            ];
+            views.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.add('hidden');
+            });
+
+            const target = document.getElementById(viewId);
+            if (target) target.classList.remove('hidden');
+
+            const exitBtn = document.getElementById('reset-home-btn');
+            if (exitBtn) {
+                if (viewId === 'view-landing') {
+                    exitBtn.classList.add('hidden');
+                } else {
+                    exitBtn.classList.remove('hidden');
+                }
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const toast = document.createElement('div');
+            const bgClass = type === 'error'
+                ? 'bg-rose-600/95 border-rose-400/50 text-white'
+                : 'bg-slate-800/95 border-indigo-400/40 text-slate-100';
+
+            toast.className = `pop-in px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-semibold max-w-xs backdrop-blur-md ${bgClass}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const icon = document.getElementById('sound-icon');
+            if (icon) icon.textContent = soundEnabled ? '🔊' : '🔇';
+            showToast(soundEnabled ? 'Sound Effects On' : 'Sound Effects Muted');
+        }
+
+        function playSound(type) {
+            if (!soundEnabled || typeof Tone === 'undefined') return;
+            try {
+                if (Tone.context && Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                const synth = new Tone.Synth().toDestination();
+                const now = Tone.now();
+                if (type === 'join') {
+                    synth.triggerAttackRelease('C5', '16n', now);
+                    synth.triggerAttackRelease('E5', '16n', now + 0.08);
+                } else if (type === 'buzz') {
+                    synth.triggerAttackRelease('G4', '16n', now);
+                    synth.triggerAttackRelease('C5', '8n', now + 0.06);
+                } else if (type === 'correct') {
+                    synth.triggerAttackRelease('C5', '16n', now);
+                    synth.triggerAttackRelease('E5', '16n', now + 0.1);
+                    synth.triggerAttackRelease('G5', '8n', now + 0.2);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease('E3', '8n', now);
+                    synth.triggerAttackRelease('Bb2', '4n', now + 0.12);
+                } else if (type === 'tick') {
+                    synth.triggerAttackRelease('A5', '32n', now);
+                }
+            } catch (e) {
+                // Ignore audio context autoplay restrictions until user gesture
+            }
+        }
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        function getCleanJoinUrl(roomCode) {
+            const url = new URL(window.location.href);
+            url.search = '';
+            url.hash = '';
+            url.searchParams.set('join', roomCode);
+            return url.toString();
+        }
+
+        const PEER_CONFIG = {
+            secure: true,
+            debug: 1,
+            config: {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' }
+                ]
+            }
+        };
+
+        function copyJoinLink() {
+            const joinUrl = getCleanJoinUrl(hostState.roomCode);
+            const tempInput = document.createElement('input');
+            tempInput.value = joinUrl;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                showToast(`Copied join link for Room ${hostState.roomCode}!`);
+            } catch (err) {
+                showToast(`Room Code: ${hostState.roomCode}`);
+            }
+            document.body.removeChild(tempInput);
+        }
+
+        function resetToLanding() {
+            if (hostState.timerInterval) {
+                clearInterval(hostState.timerInterval);
+                hostState.timerInterval = null;
+            }
+            if (peer) {
+                try { peer.destroy(); } catch (e) {}
+                peer = null;
+            }
+            if (localChannel) {
+                try { localChannel.close(); } catch (e) {}
+                localChannel = null;
+            }
+            hostState.players = {};
+            hostState.phase = 'LOBBY';
+            phoneState.conn = null;
+            phoneState.useLocalChannel = false;
+
+            const badge = document.getElementById('mode-badge');
+            if (badge) badge.textContent = 'SELECT MODE';
+            const simDrawer = document.getElementById('simulator-drawer');
+            if (simDrawer) simDrawer.classList.add('hidden');
+            switchView('view-landing');
+        }
+
+        /* ==========================================================================
+           4. PC HOST LOBBY & GAME ENGINE
+           ========================================================================== */
+        function renderCategories() {
+            const grid = document.getElementById('category-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+
+            QUIZ_CATEGORIES.forEach(cat => {
+                const isSelected = cat.id === hostState.selectedCategoryId;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `p-3.5 rounded-2xl border text-left transition flex flex-col gap-1.5 ${
+                    isSelected
+                        ? 'bg-indigo-600/40 border-indigo-400 shadow-lg shadow-indigo-500/20'
+                        : 'bg-slate-900/60 border-white/10 hover:border-white/25'
+                }`;
+                btn.innerHTML = `
+                    <span class="text-2xl">${cat.icon}</span>
+                    <span class="font-bold text-white text-xs sm:text-sm leading-tight">${cat.name}</span>
+                `;
+                btn.onclick = () => {
+                    hostState.selectedCategoryId = cat.id;
+                    const label = document.getElementById('selected-category-label');
+                    if (label) label.textContent = `${cat.icon} ${cat.name}`;
+                    renderCategories();
+                };
+                grid.appendChild(btn);
+            });
+        }
+
+        function startHostMode() {
+            resetToLanding();
+            hostState.roomCode = generateRoomCode();
+            hostState.selectedCategoryId = 'countries';
+            hostState.players = {};
+            hostState.phase = 'LOBBY';
+
+            const badge = document.getElementById('mode-badge');
+            if (badge) badge.textContent = 'PC HOST STAGE';
+
+            const codeDisplay = document.getElementById('display-room-code');
+            if (codeDisplay) codeDisplay.textContent = hostState.roomCode;
+
+            renderCategories();
+            updateLobbyPlayersUI();
+            switchView('view-host-lobby');
+
+            // Generate Join QR Code
+            const qrContainer = document.getElementById('qrcode');
+            if (qrContainer) {
+                qrContainer.innerHTML = '';
+                const joinUrl = getCleanJoinUrl(hostState.roomCode);
+                if (typeof QRCode !== 'undefined') {
+                    new QRCode(qrContainer, {
+                        text: joinUrl,
+                        width: 192,
+                        height: 192,
+                        colorDark: '#0f172a',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                }
+            }
+
+            // Setup Local BroadcastChannel for multi-tab testing on the same device
+            try {
+                if (typeof BroadcastChannel !== 'undefined') {
+                    localChannel = new BroadcastChannel(`quizblitz_${hostState.roomCode}`);
+                    localChannel.onmessage = (event) => {
+                        const msg = event.data;
+                        if (msg && msg.target === 'HOST') {
+                            handleHostReceiveData(msg.senderId, msg.payload, null, true);
+                        }
+                    };
+                }
+            } catch (e) {
+                console.warn('BroadcastChannel unavailable:', e);
+            }
+
+            // Setup PeerJS WebRTC for real phones over the network (GitHub Pages HTTPS & 4G/5G ready)
+            try {
+                if (typeof Peer !== 'undefined' && window.location.protocol !== 'blob:') {
+                    peer = new Peer(`quizblitz-room-${hostState.roomCode}`, PEER_CONFIG);
+                    peer.on('open', () => {
+                        const statusText = document.getElementById('connection-mode-text');
+                        if (statusText) statusText.textContent = 'Room Live (Online & Local)';
+                    });
+                    peer.on('connection', (conn) => {
+                        conn.on('data', (data) => {
+                            if (data && data.type === 'PING') return;
+                            handleHostReceiveData(conn.peer, data, conn, false);
+                        });
+                        conn.on('close', () => {
+                            if (hostState.players[conn.peer]) {
+                                delete hostState.players[conn.peer];
+                                updateLobbyPlayersUI();
+                                updateScoreboardUI();
+                            }
+                        });
+                    });
+                    peer.on('disconnected', () => {
+                        try { peer.reconnect(); } catch (e) {}
+                    });
+                    peer.on('error', (err) => {
+                        if (err && err.type === 'unavailable-id') {
+                            startHostMode();
+                            return;
+                        }
+                        const statusText = document.getElementById('connection-mode-text');
+                        if (statusText) statusText.textContent = 'Local / Preview Mode';
+                    });
+                } else {
+                    const statusText = document.getElementById('connection-mode-text');
+                    if (statusText) statusText.textContent = 'Local / Preview Mode';
+                }
+            } catch (err) {
+                const statusText = document.getElementById('connection-mode-text');
+                if (statusText) statusText.textContent = 'Local / Preview Mode';
+            }
+        }
+
+        function sendToPlayer(playerId, payload) {
+            const player = hostState.players[playerId];
+            if (!player) return;
+
+            if (player.isSim) {
+                handleSimReceiveData(payload);
+            } else if (player.isLocalTab && localChannel) {
+                localChannel.postMessage({
+                    target: 'PLAYER',
+                    targetId: playerId,
+                    payload
+                });
+            } else if (player.conn && player.conn.open) {
+                player.conn.send(payload);
+            }
+        }
+
+        function broadcastToAllPlayers(payload) {
+            Object.keys(hostState.players).forEach(pid => {
+                sendToPlayer(pid, payload);
+            });
+        }
+
+        function handleHostReceiveData(senderId, data, conn, isLocalTab) {
+            if (!data || !data.type) return;
+
+            if (data.type === 'JOIN') {
+                hostState.players[senderId] = {
+                    id: senderId,
+                    name: (data.name || 'Player').slice(0, 14),
+                    avatar: data.avatar || '🦊',
+                    score: 0,
+                    conn: conn || null,
+                    isSim: false,
+                    isLocalTab: Boolean(isLocalTab)
+                };
+                playSound('join');
+                showToast(`${hostState.players[senderId].avatar} ${hostState.players[senderId].name} joined!`);
+                updateLobbyPlayersUI();
+                updateScoreboardUI();
+
+                sendToPlayer(senderId, {
+                    type: 'JOIN_ACK',
+                    roomCode: hostState.roomCode,
+                    score: 0,
+                    phase: hostState.phase
+                });
+            } else if (data.type === 'BUZZ') {
+                processPlayerBuzz(senderId);
+            } else if (data.type === 'ANSWER') {
+                processPlayerAnswer(senderId, data.optionIndex);
+            }
+        }
+
+        function updateLobbyPlayersUI() {
+            const list = document.getElementById('lobby-players-list');
+            const countEl = document.getElementById('player-count');
+            const players = Object.values(hostState.players);
+
+            if (countEl) countEl.textContent = players.length;
+            if (!list) return;
+
+            if (players.length === 0) {
+                list.innerHTML = `<p class="text-slate-500 text-sm italic">Waiting for players to scan QR code or join...</p>`;
+                return;
+            }
+
+            list.innerHTML = players.map(p => `
+                <div class="pop-in flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-800 border border-indigo-400/30 shadow-md">
+                    <span class="text-2xl">${p.avatar}</span>
+                    <span class="font-bold text-white text-sm">${escapeHtml(p.name)}</span>
+                </div>
+            `).join('');
+        }
+
+        function updateScoreboardUI() {
+            const board = document.getElementById('host-live-scoreboard');
+            if (!board) return;
+
+            const sorted = Object.values(hostState.players).sort((a, b) => b.score - a.score);
+            if (sorted.length === 0) {
+                board.innerHTML = `<span class="text-xs text-slate-400">No active players</span>`;
+                return;
+            }
+
+            board.innerHTML = sorted.map((p, idx) => `
+                <div class="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-900/90 border ${
+                    idx === 0 && p.score > 0 ? 'border-amber-400/60' : 'border-white/10'
+                }">
+                    <span class="text-lg">${p.avatar}</span>
+                    <span class="font-semibold text-white text-xs sm:text-sm">${escapeHtml(p.name)}</span>
+                    <span class="ml-1 px-2 py-0.5 rounded-lg bg-indigo-500/25 text-indigo-200 font-display font-bold text-xs">${p.score}</span>
+                </div>
+            `).join('');
+        }
+
+        function getActiveCategory() {
+            return QUIZ_CATEGORIES.find(c => c.id === hostState.selectedCategoryId) || QUIZ_CATEGORIES[0];
+        }
+
+        function hostStartGame() {
+            if (Object.keys(hostState.players).length === 0) {
+                showToast('Add at least 1 player (or open the Phone Simulator) to start!', 'error');
+                return;
+            }
+            Object.values(hostState.players).forEach(p => { p.score = 0; });
+            hostState.currentQIndex = 0;
+            switchView('view-host-game');
+            updateScoreboardUI();
+            loadHostQuestion();
+        }
+
+        function loadHostQuestion() {
+            const category = getActiveCategory();
+            const qObj = category.questions[hostState.currentQIndex];
+
+            hostState.phase = 'BUZZ_OPEN';
+            hostState.buzzedPlayerId = null;
+            hostState.lockedOutIds = [];
+            hostState.timer = 15;
+
+            const catPill = document.getElementById('game-category-pill');
+            if (catPill) catPill.textContent = `${category.icon} ${category.name}`;
+
+            const counter = document.getElementById('game-question-counter');
+            if (counter) counter.textContent = `Question ${hostState.currentQIndex + 1} / ${category.questions.length}`;
+
+            const qText = document.getElementById('host-question-text');
+            if (qText) qText.textContent = qObj.q;
+
+            const banner = document.getElementById('host-buzzer-banner');
+            if (banner) {
+                banner.className = 'px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold text-sm sm:text-base flex items-center gap-2';
+                banner.innerHTML = `<span>🔔</span> Buzzers Open! Hit your phone!`;
+            }
+
+            document.getElementById('buzzed-player-spotlight')?.classList.add('hidden');
+            document.getElementById('host-explanation-box')?.classList.add('hidden');
+            document.getElementById('host-next-btn')?.classList.add('hidden');
+
+            const optionsGrid = document.getElementById('host-options-grid');
+            if (optionsGrid) {
+                optionsGrid.innerHTML = qObj.options.map((opt, idx) => `
+                    <div id="host-opt-${idx}" class="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border-2 border-white/15 flex items-center gap-4 text-left transition-all">
+                        <span class="w-10 h-10 rounded-xl bg-indigo-500/30 border border-indigo-400/40 flex items-center justify-center font-display font-bold text-lg text-indigo-200 shrink-0">
+                            ${OPTION_LABELS[idx]}
+                        </span>
+                        <span class="font-semibold text-white text-base sm:text-xl">${escapeHtml(opt)}</span>
+                    </div>
+                `).join('');
+            }
+
+            broadcastToAllPlayers({
+                type: 'BUZZ_OPEN',
+                options: qObj.options
+            });
+
+            startHostTimer(15, () => {
+                revealQuestionAnswer(null, false);
+            });
+        }
+
+        function startHostTimer(seconds, onExpire) {
+            if (hostState.timerInterval) clearInterval(hostState.timerInterval);
+            hostState.timer = seconds;
+            const timerBox = document.getElementById('host-timer-box');
+            if (timerBox) timerBox.textContent = hostState.timer;
+
+            hostState.timerInterval = setInterval(() => {
+                hostState.timer--;
+                if (timerBox) timerBox.textContent = Math.max(0, hostState.timer);
+                if (hostState.timer <= 3 && hostState.timer > 0) {
+                    playSound('tick');
+                }
+                if (hostState.timer <= 0) {
+                    clearInterval(hostState.timerInterval);
+                    hostState.timerInterval = null;
+                    if (onExpire) onExpire();
+                }
+            }, 1000);
+        }
+
+        function processPlayerBuzz(playerId) {
+            if (hostState.phase !== 'BUZZ_OPEN') return;
+            if (hostState.lockedOutIds.includes(playerId)) return;
+
+            const player = hostState.players[playerId];
+            if (!player) return;
+
+            hostState.phase = 'PLAYER_ANSWERING';
+            hostState.buzzedPlayerId = playerId;
+            playSound('buzz');
+
+            const banner = document.getElementById('host-buzzer-banner');
+            if (banner) {
+                banner.className = 'px-4 py-1.5 rounded-full bg-pink-500/20 border border-pink-400/40 text-pink-300 font-bold text-sm sm:text-base flex items-center gap-2';
+                banner.innerHTML = `<span>⚡</span> ${escapeHtml(player.name)} is answering...`;
+            }
+
+            const spotlight = document.getElementById('buzzed-player-spotlight');
+            if (spotlight) {
+                document.getElementById('spotlight-avatar').textContent = player.avatar;
+                document.getElementById('spotlight-name').textContent = player.name;
+                spotlight.classList.remove('hidden');
+            }
+
+            const category = getActiveCategory();
+            const qObj = category.questions[hostState.currentQIndex];
+
+            Object.keys(hostState.players).forEach(pid => {
+                if (pid === playerId) {
+                    sendToPlayer(pid, {
+                        type: 'YOUR_TURN_ANSWER',
+                        options: qObj.options
+                    });
+                } else {
+                    sendToPlayer(pid, {
+                        type: 'LOCKED_OUT',
+                        reason: `${player.name} buzzed in first!`
+                    });
+                }
+            });
+
+            startHostTimer(10, () => {
+                processPlayerAnswer(playerId, -1);
+            });
+        }
+
+        function processPlayerAnswer(playerId, optionIndex) {
+            if (hostState.phase !== 'PLAYER_ANSWERING' || hostState.buzzedPlayerId !== playerId) return;
+
+            if (hostState.timerInterval) {
+                clearInterval(hostState.timerInterval);
+                hostState.timerInterval = null;
+            }
+
+            const player = hostState.players[playerId];
+            const category = getActiveCategory();
+            const qObj = category.questions[hostState.currentQIndex];
+            const isCorrect = optionIndex === qObj.answer;
+
+            if (isCorrect) {
+                playSound('correct');
+                if (player) {
+                    player.score += 100;
+                    sendToPlayer(playerId, { type: 'SCORE_UPDATE', score: player.score });
+                }
+                updateScoreboardUI();
+                revealQuestionAnswer(player, true);
+            } else {
+                playSound('wrong');
+                if (player) {
+                    player.score = Math.max(0, player.score - 25);
+                    sendToPlayer(playerId, { type: 'SCORE_UPDATE', score: player.score });
+                }
+                updateScoreboardUI();
+                hostState.lockedOutIds.push(playerId);
+
+                if (optionIndex >= 0 && optionIndex <= 3) {
+                    const wrongEl = document.getElementById(`host-opt-${optionIndex}`);
+                    if (wrongEl) {
+                        wrongEl.classList.add('border-rose-500', 'bg-rose-950/60', 'opacity-60');
+                    }
+                }
+
+                const eligiblePlayers = Object.keys(hostState.players).filter(
+                    pid => !hostState.lockedOutIds.includes(pid)
+                );
+
+                if (eligiblePlayers.length > 0) {
+                    hostState.phase = 'BUZZ_OPEN';
+                    hostState.buzzedPlayerId = null;
+                    document.getElementById('buzzed-player-spotlight')?.classList.add('hidden');
+
+                    const banner = document.getElementById('host-buzzer-banner');
+                    if (banner) {
+                        banner.className = 'px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold text-sm sm:text-base flex items-center gap-2';
+                        banner.innerHTML = `<span>🔄</span> Wrong! Rebound Buzzers Open!`;
+                    }
+
+                    showToast(`${player ? player.name : 'Player'} missed! Rebound buzzers open!`, 'error');
+
+                    Object.keys(hostState.players).forEach(pid => {
+                        if (hostState.lockedOutIds.includes(pid)) {
+                            sendToPlayer(pid, {
+                                type: 'LOCKED_OUT',
+                                reason: 'Wrong answer! Locked out for this question.'
+                            });
+                        } else {
+                            sendToPlayer(pid, {
+                                type: 'BUZZ_OPEN',
+                                options: qObj.options
+                            });
+                        }
+                    });
+
+                    startHostTimer(10, () => {
+                        revealQuestionAnswer(null, false);
+                    });
+                } else {
+                    revealQuestionAnswer(null, false);
+                }
+            }
+        }
+
+        function revealQuestionAnswer(winnerPlayer, wasAnsweredCorrectly) {
+            if (hostState.timerInterval) {
+                clearInterval(hostState.timerInterval);
+                hostState.timerInterval = null;
+            }
+            hostState.phase = 'REVEAL';
+
+            const category = getActiveCategory();
+            const qObj = category.questions[hostState.currentQIndex];
+
+            document.getElementById('buzzed-player-spotlight')?.classList.add('hidden');
+
+            const banner = document.getElementById('host-buzzer-banner');
+            if (banner) {
+                if (wasAnsweredCorrectly && winnerPlayer) {
+                    banner.className = 'px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold text-sm sm:text-base flex items-center gap-2';
+                    banner.innerHTML = `<span>🎉</span> +100 pts to ${escapeHtml(winnerPlayer.name)}!`;
+                } else {
+                    banner.className = 'px-4 py-1.5 rounded-full bg-slate-700/60 border border-white/15 text-slate-300 font-bold text-sm sm:text-base flex items-center gap-2';
+                    banner.innerHTML = `<span>⏱️</span> Time's Up! Answer Revealed`;
+                }
+            }
+
+            qObj.options.forEach((_, idx) => {
+                const optEl = document.getElementById(`host-opt-${idx}`);
+                if (!optEl) return;
+                if (idx === qObj.answer) {
+                    optEl.className = 'p-4 sm:p-5 rounded-2xl bg-emerald-600/35 border-2 border-emerald-400 flex items-center gap-4 text-left shadow-lg shadow-emerald-500/20 scale-[1.02] transition-all';
+                } else {
+                    optEl.classList.add('opacity-45');
+                }
+            });
+
+            const expBox = document.getElementById('host-explanation-box');
+            const expText = document.getElementById('host-explanation-text');
+            if (expBox && expText) {
+                expText.textContent = qObj.fact;
+                expBox.classList.remove('hidden');
+            }
+
+            const nextBtn = document.getElementById('host-next-btn');
+            if (nextBtn) {
+                const isLast = hostState.currentQIndex >= category.questions.length - 1;
+                nextBtn.textContent = isLast ? 'Show Final Podium 🏆' : 'Next Question →';
+                nextBtn.classList.remove('hidden');
+            }
+
+            broadcastToAllPlayers({
+                type: 'WAIT_ROUND',
+                title: wasAnsweredCorrectly && winnerPlayer ? `${winnerPlayer.name} got it right!` : 'Round Over!',
+                subtitle: 'Look at the PC screen for the fun fact & next question.'
+            });
+        }
+
+        function hostNextStep() {
+            const category = getActiveCategory();
+            if (hostState.currentQIndex < category.questions.length - 1) {
+                hostState.currentQIndex++;
+                loadHostQuestion();
+            } else {
+                showFinalPodium();
+            }
+        }
+
+        function showFinalPodium() {
+            hostState.phase = 'PODIUM';
+            switchView('view-host-podium');
+
+            const sorted = Object.values(hostState.players).sort((a, b) => b.score - a.score);
+            const medals = ['🥇', '🥈', '🥉'];
+            const list = document.getElementById('podium-list');
+
+            if (list) {
+                list.innerHTML = sorted.map((p, i) => `
+                    <div class="pop-in flex items-center justify-between p-4 sm:p-5 rounded-2xl ${
+                        i === 0
+                            ? 'bg-gradient-to-r from-amber-500/30 to-yellow-500/20 border-2 border-amber-400'
+                            : 'bg-slate-900/80 border border-white/10'
+                    }">
+                        <div class="flex items-center gap-3">
+                            <span class="text-2xl sm:text-3xl font-display font-bold w-8">${medals[i] || `#${i + 1}`}</span>
+                            <span class="text-3xl">${p.avatar}</span>
+                            <span class="font-bold text-white text-lg sm:text-xl">${escapeHtml(p.name)}</span>
+                        </div>
+                        <span class="font-display font-bold text-xl sm:text-2xl text-amber-300">${p.score} pts</span>
+                    </div>
+                `).join('');
+            }
+
+            if (typeof confetti === 'function') {
+                confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+            }
+
+            broadcastToAllPlayers({
+                type: 'WAIT_ROUND',
+                title: '🏆 Game Over!',
+                subtitle: 'Check the PC screen to see the final podium!'
+            });
+        }
+
+        function returnToLobby() {
+            hostState.phase = 'LOBBY';
+            updateLobbyPlayersUI();
+            switchView('view-host-lobby');
+        }
+
+        /* ==========================================================================
+           5. PHONE CONTROLLER MODE (Join, Buzzer, Answer Pad)
+           ========================================================================== */
+        function renderAvatarPicker() {
+            const picker = document.getElementById('avatar-picker');
+            if (!picker) return;
+            picker.innerHTML = '';
+
+            AVATARS.forEach(av => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `p-2.5 rounded-xl text-2xl border transition flex items-center justify-center ${
+                    phoneState.avatar === av
+                        ? 'bg-indigo-600/40 border-indigo-400 scale-105'
+                        : 'bg-slate-900/70 border-white/10 hover:border-white/30'
+                }`;
+                btn.textContent = av;
+                btn.onclick = () => {
+                    phoneState.avatar = av;
+                    renderAvatarPicker();
+                };
+                picker.appendChild(btn);
+            });
+        }
+
+        function startControllerMode(prefillCode = '') {
+            const badge = document.getElementById('mode-badge');
+            if (badge) badge.textContent = 'PHONE CONTROLLER';
+
+            const codeInput = document.getElementById('input-room-code');
+            if (codeInput && prefillCode) {
+                codeInput.value = prefillCode.toUpperCase();
+            }
+
+            renderAvatarPicker();
+            switchView('view-phone-join');
+        }
+
+        function submitPhoneJoin(event) {
+            event.preventDefault();
+            const codeInput = document.getElementById('input-room-code');
+            const nameInput = document.getElementById('input-player-name');
+            const btn = document.getElementById('phone-connect-btn');
+
+            const roomCode = (codeInput?.value || '').trim().toUpperCase();
+            const playerName = (nameInput?.value || '').trim();
+
+            if (roomCode.length !== 4 || !playerName) {
+                showToast('Enter a valid 4-letter Room Code and Nickname.', 'error');
+                return;
+            }
+
+            phoneState.roomCode = roomCode;
+            phoneState.name = playerName;
+
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Connecting...';
+            }
+
+            const joinPayload = {
+                type: 'JOIN',
+                name: phoneState.name,
+                avatar: phoneState.avatar
+            };
+
+            // 1. Setup BroadcastChannel for same-browser multi-tab testing
+            try {
+                if (typeof BroadcastChannel !== 'undefined') {
+                    if (localChannel) localChannel.close();
+                    localChannel = new BroadcastChannel(`quizblitz_${phoneState.roomCode}`);
+                    localChannel.onmessage = (e) => {
+                        const msg = e.data;
+                        if (msg && msg.target === 'PLAYER' && msg.targetId === phoneState.playerId) {
+                            phoneState.useLocalChannel = true;
+                            handlePhoneReceiveData(msg.payload);
+                        }
+                    };
+                    localChannel.postMessage({
+                        target: 'HOST',
+                        senderId: phoneState.playerId,
+                        payload: joinPayload
+                    });
+                }
+            } catch (e) {}
+
+            // 2. Setup PeerJS WebRTC connection for cross-device mobile phones (GitHub Pages / 4G / Wi-Fi)
+            try {
+                if (typeof Peer !== 'undefined' && window.location.protocol !== 'blob:') {
+                    if (peer) peer.destroy();
+                    peer = new Peer(phoneState.playerId, PEER_CONFIG);
+                    peer.on('open', () => {
+                        const conn = peer.connect(`quizblitz-room-${phoneState.roomCode}`, { reliable: true });
+                        phoneState.conn = conn;
+                        conn.on('open', () => {
+                            conn.send(joinPayload);
+                            setInterval(() => {
+                                if (conn && conn.open) {
+                                    conn.send({ type: 'PING' });
+                                }
+                            }, 5000);
+                        });
+                        conn.on('data', (data) => {
+                            handlePhoneReceiveData(data);
+                        });
+                        conn.on('close', () => {
+                            showToast('Disconnected from PC Host. Refresh to rejoin.', 'error');
+                        });
+                        conn.on('error', () => {
+                            if (btn) {
+                                btn.disabled = false;
+                                btn.textContent = 'Join Game ⚡';
+                            }
+                            showToast('Could not connect to room. Check the Room Code.', 'error');
+                        });
+                    });
+                    peer.on('error', () => {
+                        if (btn) {
+                            btn.disabled = false;
+                            btn.textContent = 'Join Game ⚡';
+                        }
+                    });
+                }
+            } catch (e) {}
+
+            // Fallback timeout reset if room isn't found
+            setTimeout(() => {
+                if (btn && btn.disabled) {
+                    btn.disabled = false;
+                    btn.textContent = 'Join Game ⚡';
+                    showToast('Room not found yet—make sure PC Host is open!', 'error');
+                }
+            }, 6500);
+        }
+
+        function sendToHost(payload) {
+            if (phoneState.conn && phoneState.conn.open) {
+                phoneState.conn.send(payload);
+            } else if (phoneState.useLocalChannel && localChannel) {
+                localChannel.postMessage({
+                    target: 'HOST',
+                    senderId: phoneState.playerId,
+                    payload
+                });
+            }
+        }
+
+        function setControllerScreenState(stateName) {
+            ['ctrl-state-wait', 'ctrl-state-buzzer', 'ctrl-state-answers', 'ctrl-state-locked'].forEach(id => {
+                document.getElementById(id)?.classList.add('hidden');
+            });
+            document.getElementById(stateName)?.classList.remove('hidden');
+        }
+
+        function handlePhoneReceiveData(data) {
+            if (!data || !data.type) return;
+
+            if (data.type === 'JOIN_ACK') {
+                const btn = document.getElementById('phone-connect-btn');
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Join Game ⚡';
+                }
+                document.getElementById('ctrl-avatar').textContent = phoneState.avatar;
+                document.getElementById('ctrl-name').textContent = phoneState.name;
+                document.getElementById('ctrl-room').textContent = `Room: ${phoneState.roomCode}`;
+                document.getElementById('ctrl-score').textContent = data.score || 0;
+                playSound('join');
+                switchView('view-phone-controller');
+                setControllerScreenState('ctrl-state-wait');
+            } else if (data.type === 'BUZZ_OPEN') {
+                phoneState.currentOptions = data.options || [];
+                const buzzBtn = document.getElementById('phone-buzzer-btn');
+                if (buzzBtn) buzzBtn.disabled = false;
+                setControllerScreenState('ctrl-state-buzzer');
+            } else if (data.type === 'YOUR_TURN_ANSWER') {
+                const opts = data.options || phoneState.currentOptions || [];
+                const container = document.getElementById('ctrl-options-container');
+                if (container) {
+                    container.innerHTML = opts.map((opt, idx) => `
+                        <button type="button" onclick="phoneSelectAnswer(${idx})" class="w-full p-4 rounded-2xl border-2 text-left text-white font-bold flex items-center gap-3 shadow-lg active:scale-[0.98] transition ${OPTION_COLORS[idx]}">
+                            <span class="w-9 h-9 rounded-xl bg-black/25 flex items-center justify-center font-display text-lg shrink-0">${OPTION_LABELS[idx]}</span>
+                            <span class="text-base leading-snug">${escapeHtml(opt)}</span>
+                        </button>
+                    `).join('');
+                }
+                setControllerScreenState('ctrl-state-answers');
+            } else if (data.type === 'LOCKED_OUT') {
+                document.getElementById('ctrl-locked-subtitle').textContent = data.reason || 'Another player buzzed in first!';
+                setControllerScreenState('ctrl-state-locked');
+            } else if (data.type === 'SCORE_UPDATE') {
+                phoneState.score = data.score;
+                document.getElementById('ctrl-score').textContent = phoneState.score;
+            } else if (data.type === 'WAIT_ROUND') {
+                document.getElementById('ctrl-wait-title').textContent = data.title || 'Get Ready!';
+                document.getElementById('ctrl-wait-subtitle').textContent = data.subtitle || 'Watch the PC screen for the next question.';
+                setControllerScreenState('ctrl-state-wait');
+            }
+        }
+
+        function phonePressBuzzer() {
+            const buzzBtn = document.getElementById('phone-buzzer-btn');
+            if (buzzBtn) buzzBtn.disabled = true;
+            playSound('buzz');
+            if (navigator.vibrate) navigator.vibrate(60);
+            sendToHost({ type: 'BUZZ' });
+        }
+
+        function phoneSelectAnswer(optionIndex) {
+            sendToHost({ type: 'ANSWER', optionIndex });
+            document.getElementById('ctrl-wait-title').textContent = `Locked in ${OPTION_LABELS[optionIndex]}!`;
+            document.getElementById('ctrl-wait-subtitle').textContent = 'Check the PC screen to see if you got it right!';
+            setControllerScreenState('ctrl-state-wait');
+        }
+
+        /* ==========================================================================
+           6. BUILT-IN SIMULATED PHONE CONTROLLER (For Solo PC Testing)
+           ========================================================================== */
+        const SIM_PLAYER_ID = 'sim-bot-max';
+
+        function toggleSimulatorDrawer() {
+            const drawer = document.getElementById('simulator-drawer');
+            if (drawer) drawer.classList.toggle('hidden');
+        }
+
+        function spawnSimulatedPlayer() {
+            hostState.players[SIM_PLAYER_ID] = {
+                id: SIM_PLAYER_ID,
+                name: 'Bot Max',
+                avatar: '🤖',
+                score: 0,
+                conn: null,
+                isSim: true,
+                isLocalTab: false
+            };
+            playSound('join');
+            updateLobbyPlayersUI();
+            updateScoreboardUI();
+            document.getElementById('sim-join-box')?.classList.add('hidden');
+            document.getElementById('sim-active-box')?.classList.remove('hidden');
+            showToast('🤖 Bot Max connected to the lobby!');
+        }
+
+        function simPressBuzzer() {
+            processPlayerBuzz(SIM_PLAYER_ID);
+        }
+
+        function simSelectAnswer(idx) {
+            processPlayerAnswer(SIM_PLAYER_ID, idx);
+        }
+
+        function handleSimReceiveData(data) {
+            const statusEl = document.getElementById('sim-status-text');
+            const buzzBtn = document.getElementById('sim-buzz-btn');
+            const ansGrid = document.getElementById('sim-answers-grid');
+            if (!statusEl || !buzzBtn || !ansGrid) return;
+
+            if (data.type === 'BUZZ_OPEN') {
+                statusEl.textContent = 'Buzzers Open!';
+                buzzBtn.classList.remove('hidden');
+                ansGrid.classList.add('hidden');
+            } else if (data.type === 'YOUR_TURN_ANSWER') {
+                statusEl.textContent = 'Pick Answer!';
+                buzzBtn.classList.add('hidden');
+                ansGrid.classList.remove('hidden');
+                ansGrid.innerHTML = (data.options || []).map((opt, idx) => `
+                    <button type="button" onclick="simSelectAnswer(${idx})" class="p-2 rounded-xl text-white font-bold text-xs text-left truncate ${OPTION_COLORS[idx]}">
+                        ${OPTION_LABELS[idx]}: ${escapeHtml(opt)}
+                    </button>
+                `).join('');
+            } else if (data.type === 'LOCKED_OUT') {
+                statusEl.textContent = 'Locked Out';
+                buzzBtn.classList.add('hidden');
+                ansGrid.classList.add('hidden');
+            } else if (data.type === 'WAIT_ROUND') {
+                statusEl.textContent = data.title || 'Waiting...';
+                buzzBtn.classList.add('hidden');
+                ansGrid.classList.add('hidden');
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        /* ==========================================================================
+           7. AUTO-DETECT QR CODE URL PARAMETER ON LOAD
+           ========================================================================== */
+        window.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const joinCode = params.get('join');
+            if (joinCode && joinCode.trim().length === 4) {
+                startControllerMode(joinCode.trim().toUpperCase());
+            } else {
+                switchView('view-landing');
+            }
+        });
+    </script>
+</body>
+</html>
